@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="el"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CoolTefteri</title>
+<meta name="author" content="Γεώργιος Κουσανάς">
+<meta name="description" content="Λειτουργικό prototype για την παρακολούθηση ψυγείων εστίασης. Τέσσερα προσομοιωμένα ψυγεία στέλνουν θερμοκρασίες, η σελίδα ανοίγει συναγερμούς, ζητά διορθωτική ενέργεια και γράφει μόνη της το αρχείο θερμοκρασιών HACCP. Working demo of an IoT fridge temperature logger with alerts and a tamper-evident log, styled as a blue Greek school notebook.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--blue:light-dark(#1f4fa0,#173a78);--paper:light-dark(#fff,#0e1a30);--ink:light-dark(#14213a,#e8eefb);--soft:light-dark(#4b5975,#a9b8d6);--line:light-dark(#c9d6ee,#2a3f68);--tint:light-dark(#eaf0fb,#16274a);--red:light-dark(#c8202f,#ff7480);--ok:light-dark(#14663f,#6fd6a2);--btn:light-dark(#1f4fa0,#8fb4f5);--btnink:light-dark(#fff,#0e1a30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 Commissioner,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+.w{max-width:1240px;margin:auto;padding:0 20px}h1,h2,h3,p{margin:0}h2{font-size:26px;line-height:1.15;font-weight:700}
+button,select,input{font:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:8px 14px}
+select,input{text-indent:4px}button{cursor:pointer;font-weight:600}button.p{background:var(--btn);color:var(--btnink);border-color:transparent}button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:transparent}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}.soft{color:var(--soft)}.red{color:var(--red)}.ok{color:var(--ok)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;color:var(--soft);font-size:14px}
+@media(max-width:600px){.scroll .name{position:sticky;inset-inline-start:0;width:36vw;background:var(--paper)}table{font-size:14px}}
+@media(max-width:900px){#chart{height:280px!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media print{.noprint{display:none!important}body{background:#fff;color:#000}}
+</style></head><body>
+
+<style>
+.cover{background:var(--blue);color:#fff;padding:26px 0 30px}.cover .w{display:flex;gap:28px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.label{background:#fff;color:#14213a;border-radius:4px;padding:14px 22px 14px;min-width:min(100%,380px);box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 4px #1f4fa0}
+.label h1{font-size:36px;line-height:1.05;font-weight:800}.label p{border-top:1px solid #c9d6ee;margin-top:8px;padding-top:6px;font-size:15px}
+.clock{text-align:right}.clock b{display:block;font-size:44px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}.speeds{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;justify-content:flex-end}
+.speeds button{background:transparent;color:#fff;border-color:#ffffff80}.speeds button[aria-pressed=true]{background:#fff;color:#14213a}
+@media(max-width:760px){.clock{text-align:left}.speeds{justify-content:flex-start}}
+</style>
+<header class="cover noprint"><div class="w">
+<div class="label"><h1>CoolTefteri</h1><p>Ταβέρνα «Το Λιμάνι» · αρχείο θερμοκρασιών</p></div>
+<div class="clock"><span id="day"></span><b id="clock">--:--</b><div class="speeds" id="speeds"></div></div>
+</div></header>
+
+<style>
+.units{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;padding:26px 0 8px}@media(max-width:980px){.units{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.units{grid-template-columns:minmax(0,1fr)}}
+.u{display:flex;flex-direction:column;gap:10px}.pick{all:unset;cursor:pointer;display:block;border-radius:10px}.pick:focus-visible{outline:3px solid var(--red)}
+.pick svg{display:block;width:100%;height:auto}.u h3{font-size:18px;line-height:1.2}.u .st{font-weight:600;min-height:1.5em}.acts{display:grid;gap:6px}.acts button{font-size:15px;padding:6px 10px}.acts button[aria-pressed=true]{background:var(--red);color:var(--paper)}
+.sel h3{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:5px}
+</style>
+<main class="w">
+<p class="soft noprint" style="padding-top:18px">Οι αισθητήρες εδώ είναι προσομοίωση. Ο έλεγχος ορίων, οι συναγερμοί και το αρχείο υπολογίζονται πραγματικά από κάθε μέτρηση που φτάνει.</p>
+<section class="units noprint" id="units" aria-label="Ψυγεία"></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:36px;padding:30px 0}@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+#chart{width:100%;height:400px;display:block;margin-top:10px}.al{border:2px solid var(--red);border-radius:8px;padding:14px;margin-top:12px}.al.done{border-color:var(--line)}.al form{display:grid;gap:8px;margin-top:10px}.al label{font-size:14px;display:grid;gap:3px}
+.sms{background:var(--tint);border-radius:14px 14px 14px 3px;padding:10px 14px;margin-top:10px;font-size:15px}
+</style>
+<div class="two noprint">
+<section><h2 id="ctitle"></h2><p class="soft" id="cread"></p><svg id="chart" role="img" aria-label="Γράφημα θερμοκρασίας 24 ωρών"></svg></section>
+<section><h2 id="atitle">Συναγερμοί</h2><div id="alerts" aria-live="polite"></div>
+<h3 style="margin-top:22px">Μηνύματα στον υπεύθυνο</h3><p class="soft" style="font-size:14px">Προεπισκόπηση. Δεν στέλνεται πραγματικό SMS.</p><div id="sms"></div></section>
+</div>
+
+<style>.sheet{padding:26px 0;border-top:3px solid var(--blue)}.bar{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.big{display:flex;gap:36px;flex-wrap:wrap;margin:14px 0}.big b{display:block;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}.late{border-bottom:2px dotted}</style>
+<section class="sheet"><h2>Φύλλο ελέγχου θερμοκρασιών, <span id="rday"></span></h2>
+<div class="bar noprint"><select id="daysel" aria-label="Ημέρα"></select><button class="p" id="csv">Λήψη CSV</button><button id="print">Εκτύπωση ή PDF</button><span id="dlmsg" role="status" class="soft" style="align-self:center"></span></div>
+<div class="big" id="sum"></div><div class="scroll"><table id="report"></table></div>
+<h3 style="margin:22px 0 4px">Αποκλίσεις και διορθωτικές ενέργειες</h3><div class="scroll"><table id="devs"></table></div></section>
+
+<section class="sheet noprint"><h2>Το αρχείο δεν αλλάζει κρυφά</h2><p style="max-width:68ch">Κάθε εγγραφή κλειδώνει με SHA-256 μαζί με την προηγούμενη. Αν κάποιος αλλάξει μια παλιά τιμή, η αλυσίδα σπάει σε εκείνο το σημείο.</p>
+<div class="bar"><button class="p" id="verify">Έλεγχος αρχείου</button><button id="tamper">Δοκιμή: άλλαξε μια παλιά τιμή</button><button id="restore">Επαναφορά τιμής</button></div><p id="vres" role="status" style="font-weight:600;min-height:1.5em"></p><div class="scroll"><table id="log"></table></div></section>
+
+<style>.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;margin-top:14px}.set label{display:grid;gap:4px;font-size:14px}</style>
+<section class="sheet noprint" style="padding-bottom:50px"><h2>Ρυθμίσεις</h2>
+<form class="set" id="limits"><label>Ψυγείο<select id="lu"></select></label><label>Όριο (°C)<input id="ll" type="number" step="0.5" required></label><label>Ανοχή πριν τον συναγερμό (λεπτά)<input id="ld" type="number" min="0" max="120" step="5" required></label><button class="p">Αποθήκευση ορίων</button></form>
+<form class="set" id="add"><label>Νέο ψυγείο<input id="an" maxlength="28" required placeholder="π.χ. Ψυγείο γλυκών"></label><label>Τύπος<select id="ak"><option value="f">Συντήρηση (4 °C)</option><option value="z">Κατάψυξη (−18 °C)</option></select></label><button>Προσθήκη</button><button type="button" id="reset">Νέα επίδειξη από την αρχή</button></form><p id="smsg" role="status" class="ok" style="min-height:1.5em;margin-top:8px"></p></section>
+</main>
+
+<script id="engine">
+/* ---- Μηχανή κανόνων: δεν εξαρτάται από τη σελίδα ---- */
+function sha256(s){const K=[],H=[];let c=0;const f=x=>((x-Math.floor(x))*4294967296)|0;for(let n=2;c<64;n++){let p=1;for(let i=2;i*i<=n;i++)if(n%i===0){p=0;break}if(p){if(c<8)H[c]=f(Math.sqrt(n));K[c++]=f(Math.cbrt(n))}}
+ const b=[...new TextEncoder().encode(s)],L=b.length*8;b.push(128);while(b.length%64!==56)b.push(0);for(let i=7;i>=0;i--)b.push(Math.floor(L/2**(8*i))&255);
+ const r=(x,n)=>(x>>>n)|(x<<(32-n));for(let o=0;o<b.length;o+=64){const w=[];for(let i=0;i<64;i++){if(i<16)w[i]=(b[o+4*i]<<24)|(b[o+4*i+1]<<16)|(b[o+4*i+2]<<8)|b[o+4*i+3];else{const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10)))|0}}
+ let[a,B,C,d,e,F,g,h]=H;for(let i=0;i<64;i++){const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&F)^(~e&g))+K[i]+w[i])|0,t2=((r(a,2)^r(a,13)^r(a,22))+((a&B)^(a&C)^(B&C)))|0;h=g;g=F;F=e;e=(d+t1)|0;d=C;C=B;B=a;a=(t1+t2)|0}
+ [a,B,C,d,e,F,g,h].forEach((v,i)=>H[i]=(H[i]+v)|0)}return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
+
+class Engine{
+ constructor(s){if(s)return Object.assign(this,s);this.v=1;this.t=0;this.seed=7;this.units=[];this.alerts=[];this.log=[];this.msgs=[];this.ids=1}
+ rnd(){this.seed=(this.seed*16807)%2147483647;return this.seed/2147483647}
+ add(name,kind){const z=kind==='z',u={id:this.ids++,name,kind,limit:z?-18:4,delay:20,T:z?-20.5:2.5,comp:false,door:false,broken:false,offline:false,buf:[],hist:[],since:this.t,lastSeen:this.t,over:null};this.units.push(u);return u}
+ unit(id){return this.units.find(u=>u.id===id)}
+ write(e){const prev=this.log.length?this.log[this.log.length-1].hash:'0'.repeat(64),x={n:this.log.length+1,unit:null,val:null,by:'σύστημα',late:false,...e,prev};x.hash=Engine.hash(x);this.log.push(x)}
+ static hash(x){return sha256(JSON.stringify([x.prev,x.n,x.t,x.unit,x.type,x.text,x.val,x.by,x.late]))}
+ verify(){let p='0'.repeat(64);for(const x of this.log){if(x.prev!==p||Engine.hash(x)!==x.hash)return x.n;p=x.hash}return 0}
+ step(){this.t++;for(const u of this.units){const z=u.kind==='z',set=z?-20.5:2.5;
+   if(u.T>set+.8)u.comp=true;if(u.T<set-.8)u.comp=false;
+   u.T+=(u.door?.02:.004)*(26-u.T)-(u.comp&&!u.broken?(z?.45:.28):0);
+   if(this.t%5===0){const m={t:this.t,T:Math.round((u.T+(this.rnd()-.5)*.2)*10)/10};
+     if(u.offline)u.buf.push(m);else{const k=u.buf.length;for(const b of u.buf)this.receive(u,b,true);u.buf=[];this.receive(u,m,false,k)}}
+   const off=this.alerts.find(a=>a.unit===u.id&&a.kind==='off'&&!a.closed);
+   if(this.t-u.lastSeen>=30&&!off)this.raise(u,'off',`${u.name}: χάθηκε η σύνδεση με τον αισθητήρα.`)}}
+ receive(u,m,late,flushed){u.hist.push({t:m.t,T:m.T,late});if(u.hist.length>900)u.hist.shift();if(!late)u.lastSeen=m.t;
+   if(m.t%240===0)this.write({t:m.t,unit:u.id,type:'temp',text:'Προγραμματισμένη καταγραφή',val:m.T,late});
+   if(!late){const off=this.alerts.find(a=>a.unit===u.id&&a.kind==='off'&&!a.closed);if(off){off.recovered=off.closed=m.t;off.action=`Επανήλθε μόνη της, παραλήφθηκαν ${flushed} μετρήσεις από τη μνήμη`;this.write({t:m.t,unit:u.id,type:'online',text:off.action});this.sms(`${u.name}: η σύνδεση επανήλθε.`)}}
+   const a=this.alerts.find(a=>a.unit===u.id&&a.kind==='temp'&&!a.recovered);
+   if(m.T>u.limit){u.over??=m.t;if(a)a.max=Math.max(a.max,m.T);else if(m.t-u.over>=u.delay||m.T>=u.limit+5)this.raise(u,'temp',`${u.name}: ${fmt(m.T)}, πάνω από το όριο ${fmt(u.limit)}.`,m)}
+   else{u.over=null;if(a){a.recovered=m.t;this.write({t:m.t,unit:u.id,type:'back',text:'Επιστροφή εντός ορίου',val:m.T,late})}}}
+ raise(u,kind,text,m){this.alerts.push({id:this.ids++,unit:u.id,kind,text,start:m?m.t:this.t,over:u.over,max:m?m.T:null,recovered:null,closed:null});this.write({t:m?m.t:this.t,unit:u.id,type:kind==='off'?'offline':'alarm',text:kind==='off'?'Απώλεια σύνδεσης':'Συναγερμός θερμοκρασίας',val:m?m.T:null});this.sms(text)}
+ sms(text){this.msgs.unshift({t:this.t,text});this.msgs.length=Math.min(this.msgs.length,4)}
+ close(id,action,by){const a=this.alerts.find(a=>a.id===id);if(!a||a.closed||!action||!by)return false;a.closed=this.t;a.action=action;a.by=by;this.write({t:this.t,unit:a.unit,type:'action',text:action,by});return true}
+ report(d0){const d1=d0+1440,H=[0,4,8,12,16,20];return this.units.map(u=>{const h=u.hist.filter(x=>x.t>=d0&&x.t<d1),from=Math.max(d0,u.since+1),to=Math.min(d1-1,this.t),exp=Math.max(0,Math.floor(to/5)-Math.floor((from-1)/5));
+   return{u,cells:H.map(x=>h.find(y=>y.t===d0+x*60)),max:h.length?Math.max(...h.map(x=>x.T)):null,over:h.filter(x=>x.T>u.limit).length*5,got:h.length,exp}})}
+}
+function fmt(T){return T==null?'–':String(T.toFixed(1)).replace('.',',').replace('-','−')+' °C'}
+function demo(d0){const e=new Engine();e.t=d0-1440-1;['Ψυγείο κρεάτων,f','Ψυγείο σαλατών,f','Βιτρίνα γλυκών,f','Καταψύκτης,z'].forEach(x=>e.add(...x.split(',')));const[a,,,z]=e.units,y=d0-1440;
+ while(e.t<d0+600){const m=e.t-y;if(m===790)a.door=true;if(m===835)a.door=false;if(m===880){const al=e.alerts.find(x=>!x.closed&&x.kind==='temp');if(al)e.close(al.id,'Έκλεισε η πόρτα και ελέγχθηκαν τα τρόφιμα','Μαρία Κ.')}if(m===1020)z.offline=true;if(m===1090)z.offline=false;e.step()}return e}
+</script>
+
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),KEY='cooltefteri-v1';
+const D=t=>new Date(t*60000),p2=n=>String(n).padStart(2,'0'),hm=t=>p2(D(t).getUTCHours())+':'+p2(D(t).getUTCMinutes()),dm=t=>p2(D(t).getUTCDate())+'/'+p2(D(t).getUTCMonth()+1)+'/'+D(t).getUTCFullYear();
+const now=new Date(),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/60000;
+let e,sel,speed=5,day,sig='',tam=null,acc=0,last=performance.now();
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.v===1&&s.units.length)e=new Engine(s)}catch{}
+e??=demo(today);sel=e.units[0].id;day=Math.floor(e.t/1440)*1440;
+const openA=()=>e.alerts.filter(a=>!a.closed);
+const status=u=>{const a=openA().find(a=>a.unit===u.id&&(a.kind==='off'||!a.recovered));if(u.offline&&!a)return['Χωρίς σύνδεση, μετρά στη μνήμη','red'];if(a)return[a.kind==='off'?'Χάθηκε η σύνδεση':'Συναγερμός','red'];if(u.over!=null)return[`Πάνω από το όριο ${e.t-u.over} λεπτά`,'red'];return['Εντός ορίου','ok']};
+const last1=u=>u.hist.length?u.hist[u.hist.length-1].T:null;
+function fridge(u){const T=last1(u),bad=status(u)[1]==='red';return`<svg viewBox="0 0 240 250" aria-hidden="true"><rect x="22" y="6" width="196" height="228" rx="10" fill="#8d9bb3"/><rect x="34" y="234" width="24" height="12" fill="#5d6a80"/><rect x="182" y="234" width="24" height="12" fill="#5d6a80"/>${u.door?`<rect x="32" y="66" width="176" height="158" fill="#fff6cf"/>${[104,142,180].map(y=>`<path d="M32 ${y}h176" stroke="#8d9bb3" stroke-width="4"/>`).join('')}<circle cx="70" cy="90" r="11" fill="#c8202f"/><rect x="104" y="74" width="40" height="28" fill="#3f8f5f"/><rect x="160" y="80" width="26" height="22" fill="#e2a13a"/><rect x="60" y="116" width="54" height="24" fill="#b5523a"/><rect x="140" y="112" width="24" height="28" fill="#e9eef8"/><rect x="58" y="154" width="30" height="24" fill="#3f8f5f"/><circle cx="130" cy="166" r="12" fill="#e2a13a"/><path d="M32 66L6 52v186l26-14z" fill="#d5deee"/>`:`<rect x="32" y="66" width="176" height="158" rx="4" fill="#dfe6f3"/><path d="M40 74h160v142H40z" fill="none" stroke="#c3cee2" stroke-width="2"/><rect x="190" y="104" width="7" height="70" rx="3.5" fill="#5d6a80"/>${u.kind==='z'?'<path d="M112 116v56M88 130l48 28M136 130l-48 28" stroke="#1f4fa0" stroke-width="6" stroke-linecap="round"/>':''}`}
+<rect x="32" y="14" width="176" height="44" rx="5" fill="${bad?'#c8202f':'#0c1a33'}"/><text x="120" y="46" text-anchor="middle" font-size="30" font-weight="700" fill="#fff" font-family="Commissioner,Arial">${u.offline?'– –':fmt(T)}</text></svg>`}
+function units(){$('units').innerHTML=e.units.map(u=>{const[s,c]=status(u);return`<div class="u ${u.id===sel?'sel':''}"><button class="pick" data-pick="${u.id}" aria-label="Επιλογή ${esc(u.name)}">${fridge(u)}</button><div><h3>${esc(u.name)}</h3><p class="st ${c}">${s}</p></div><div class="acts">${[['door','Άνοιξε την πόρτα','Κλείσε την πόρτα'],['broken','Χάλασε την ψύξη','Επισκεύασε την ψύξη'],['offline','Κόψε τη σύνδεση','Επανάφερε τη σύνδεση']].map(([k,a,b])=>`<button data-u="${u.id}" data-k="${k}" aria-pressed="${u[k]}">${u[k]?b:a}</button>`).join('')}</div></div>`}).join('')}
+function chart(hx){const u=e.unit(sel),s=$('chart'),W=s.clientWidth||600,Hh=s.clientHeight||400,L=46,R=12,Tp=14,B=30,h=u.hist.filter(x=>x.t>e.t-1440);$('ctitle').textContent=u.name+', τελευταίες 24 ώρες';if(!h.length){s.innerHTML='';$('cread').textContent='Αναμονή για την πρώτη μέτρηση.';return}
+ s.setAttribute('viewBox',`0 0 ${W} ${Hh}`);const lo=Math.min(...h.map(x=>x.T),u.limit)-1,hi=Math.max(...h.map(x=>x.T),u.limit)+1.5,X=t=>L+(t-e.t+1440)/1440*(W-L-R),Y=v=>Tp+(hi-v)/(hi-lo)*(Hh-Tp-B);let g='',st=hi-lo>14?5:2;
+ for(let v=Math.ceil(lo/st)*st;v<=hi;v+=st)g+=`<path d="M${L} ${Y(v)}H${W-R}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+5}" text-anchor="end" font-size="13" fill="var(--soft)">${String(v).replace('-','−')}</text>`;
+ for(let t=Math.ceil((e.t-1440)/240)*240;t<=e.t;t+=W<480?480:240)if(X(t)>L+14&&X(t)<W-24)g+=`<text x="${X(t)}" y="${Hh-8}" text-anchor="middle" font-size="13" fill="var(--soft)">${hm(t)}</text>`;
+ const line=h.map((x,i)=>(i&&x.t-h[i-1].t<=5?'L':'M')+X(x.t).toFixed(1)+' '+Y(x.T).toFixed(1)).join(''),yl=Y(u.limit);
+ g+=`<clipPath id="ov"><rect x="0" y="0" width="${W}" height="${yl}"/></clipPath><path d="${line}" fill="none" stroke="var(--btn)" stroke-width="2.5" stroke-linejoin="round"/><path d="${line}" fill="none" stroke="var(--red)" stroke-width="4" clip-path="url(#ov)"/><path d="M${L} ${yl}H${W-R}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 5"/><text x="${L+6}" y="${yl-7}" font-size="14" font-weight="600" fill="var(--red)">όριο ${fmt(u.limit)}</text>`;
+ let q=h[h.length-1];if(hx!=null){const t=e.t-1440+(hx-L)/(W-L-R)*1440;q=h.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a);g+=`<circle cx="${X(q.t)}" cy="${Y(q.T)}" r="6" fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5"/>`}
+ s.innerHTML=g;$('cread').textContent=`${hm(q.t)}: ${fmt(q.T)}${q.late?' (από τη μνήμη του αισθητήρα)':''}`}
+function alerts(){const o=openA(),k=o.map(a=>a.id+':'+!!a.recovered).join()+'|'+e.msgs.map(m=>m.t+m.text).join();$('atitle').textContent=o.length?`Συναγερμοί: ${o.length} σε εκκρεμότητα`:'Κανένας συναγερμός σε εκκρεμότητα';if(k===sig)return;const keep={};document.querySelectorAll('#alerts select,#alerts input').forEach(x=>keep[x.id]=x.value);sig=k;
+ $('alerts').innerHTML=o.map(a=>`<div class="al"><b class="red">${esc(a.text)}</b><p class="soft">${dm(a.start)} ${hm(a.start)}${a.recovered?' · η θερμοκρασία επανήλθε '+hm(a.recovered):''}</p>${a.kind==='off'?'<p>Ο αισθητήρας συνεχίζει να μετρά. Οι τιμές θα έρθουν μόλις επανέλθει η σύνδεση.</p>':`<form data-a="${a.id}"><label>Διορθωτική ενέργεια<select id="ac${a.id}"><option>Έκλεισε η πόρτα και ελέγχθηκαν τα τρόφιμα</option><option>Τα τρόφιμα μεταφέρθηκαν σε άλλο ψυγείο</option><option>Κλήθηκε ψυκτικός</option><option>Απορρίφθηκαν τρόφιμα</option></select></label><label>Υπεύθυνος<input id="by${a.id}" required maxlength="40" placeholder="Όνομα" autocomplete="off"></label><button class="p">Καταγραφή ενέργειας</button></form>`}</div>`).join('')||'<p class="soft" style="margin-top:10px">Άνοιξε μια πόρτα ή χάλασε την ψύξη για να δεις πώς αντιδρά το σύστημα.</p>';
+ for(const i in keep)if($(i))$(i).value=keep[i];$('sms').innerHTML=e.msgs.map(m=>`<div class="sms"><b>${hm(m.t)}</b> ${esc(m.text)}</div>`).join('')}
+const row=(c,h)=>`<tr>${c.map((x,i)=>`<${h?'th':'td'}${i?'':' class="name"'}>${x}</${h?'th':'td'}>`).join('')}</tr>`;
+function report(){const first=Math.floor(Math.min(...e.units.map(u=>u.hist[0]?.t??e.t))/1440)*1440,cur=Math.floor(e.t/1440)*1440,ds=[];for(let d=cur;d>=first;d-=1440)ds.push(d);if($('daysel').options.length!==ds.length)$('daysel').innerHTML=ds.map(d=>`<option value="${d}">${dm(d)}</option>`).join('');if(!ds.includes(day))day=cur;$('daysel').value=day;$('rday').textContent=dm(day);
+ const r=e.report(day),got=r.reduce((a,x)=>a+x.got,0),ex=r.reduce((a,x)=>a+x.exp,0),dv=e.alerts.filter(a=>a.start>=day&&a.start<day+1440);
+ $('sum').innerHTML=[[ex?Math.floor(got/ex*100)+'%':'–',`μετρήσεις που έφτασαν (${got} από ${ex})`],[dv.length,'συμβάντα την ημέρα'],[dv.filter(a=>!a.closed).length,'χωρίς ενέργεια ακόμη']].map(x=>`<div><b>${x[0]}</b>${x[1]}</div>`).join('');
+ $('report').innerHTML=row(['Ψυγείο','Όριο','00:00','04:00','08:00','12:00','16:00','20:00','Μέγιστη','Εκτός ορίου'],1)+r.map(x=>row([esc(x.u.name),fmt(x.u.limit),...x.cells.map(c=>c?`<span class="${c.T>x.u.limit?'red':''} ${c.late?'late':''}">${fmt(c.T)}</span>`:'–'),fmt(x.max),x.over+' λεπτά'])).join('');
+ $('devs').innerHTML=dv.length?row(['Ώρα','Ψυγείο','Συμβάν','Ενέργεια','Υπεύθυνος'],1)+dv.map(a=>row([hm(a.start),esc(e.unit(a.unit).name),a.kind==='off'?'Απώλεια σύνδεσης':'Θερμοκρασία έως '+fmt(a.max),a.action?esc(a.action):'<b class="red">Εκκρεμεί</b>',a.by?esc(a.by):a.closed?'σύστημα':'–'])).join(''):'<tr><td class="soft">Καμία απόκλιση αυτή την ημέρα.</td></tr>'}
+function logT(){$('log').innerHTML=row(['Αρ.','Πότε','Ψυγείο','Εγγραφή','Τιμή','Από','Κλειδί'],1)+e.log.slice(-8).reverse().map(x=>row([x.n,dm(x.t)+' '+hm(x.t),esc(e.unit(x.unit)?.name??''),esc(x.text)+(x.late?' (εκ των υστέρων)':''),fmt(x.val),esc(x.by),`<code>${x.hash.slice(0,10)}</code>`])).join('')}
+function settings(){$('lu').innerHTML=e.units.map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('');fill()}
+function fill(){const u=e.unit(+$('lu').value);$('ll').value=u.limit;$('ld').value=u.delay}
+function draw(all){$('day').textContent=dm(e.t);$('clock').textContent=hm(e.t);alerts();if(!document.activeElement?.closest?.('#units')||all)units();else patch();if(!hover)chart();if(all||e.t%5===0){report();logT()}}
+/* όταν ένα κουμπί ψυγείου έχει εστίαση, ενημερώνεται μόνο η εικόνα και η κατάσταση */
+function patch(){document.querySelectorAll('.u').forEach((n,i)=>{const u=e.units[i];if(!u)return;const[s,c]=status(u);n.querySelector('.pick').innerHTML=fridge(u);const p=n.querySelector('.st');p.textContent=s;p.className='st '+c})}
+let hover=false;
+$('speeds').innerHTML=[[0,'Παύση'],[1,'1 λεπτό/δευτ.'],[5,'5 λεπτά/δευτ.'],[20,'20 λεπτά/δευτ.']].map(([v,l])=>`<button data-s="${v}" aria-pressed="${v===speed}">${l}</button>`).join('');
+$('speeds').onclick=x=>{const b=x.target.closest('button');if(!b)return;speed=+b.dataset.s;$('speeds').querySelectorAll('button').forEach(q=>q.setAttribute('aria-pressed',q===b))};
+$('units').onclick=x=>{const p=x.target.closest('[data-pick]'),b=x.target.closest('[data-k]');if(p)sel=+p.dataset.pick;else if(b){const u=e.unit(+b.dataset.u);u[b.dataset.k]=!u[b.dataset.k];sel=u.id}else return;const q=b?`[data-u="${b.dataset.u}"][data-k="${b.dataset.k}"]`:`[data-pick="${sel}"]`;draw(true);document.querySelector(q)?.focus({preventScroll:true})};
+$('alerts').onsubmit=x=>{x.preventDefault();const id=+x.target.dataset.a;if(e.close(id,$('ac'+id).value,$('by'+id).value.trim())){sig='';draw(true)}};
+$('chart').onpointermove=x=>{hover=true;chart(x.clientX-$('chart').getBoundingClientRect().left)};$('chart').onpointerleave=()=>{hover=false;chart()};
+$('daysel').onchange=x=>{day=+x.target.value;report()};
+$('verify').onclick=()=>{const n=e.verify(),v=$('vres');v.className=n?'red':'ok';v.textContent=n?`Η εγγραφή ${n} έχει αλλοιωθεί. Από εκεί και μετά το αρχείο δεν είναι αξιόπιστο.`:`Σωστό: και οι ${e.log.length} εγγραφές είναι ανέπαφες.`};
+$('tamper').onclick=()=>{if(tam)return;const x=e.log.filter(x=>x.type==='alarm').at(-1);if(!x)return;tam={x,val:x.val};x.val=3.1;logT();$('vres').className='soft';$('vres').textContent=`Η τιμή της εγγραφής ${x.n} άλλαξε από ${fmt(tam.val)} σε ${fmt(3.1)}. Πάτησε «Έλεγχος αρχείου».`};
+$('restore').onclick=()=>{if(!tam)return;tam.x.val=tam.val;tam=null;logT();$('vres').className='soft';$('vres').textContent='Η αρχική τιμή επανήλθε.'};
+$('lu').onchange=fill;$('limits').onsubmit=x=>{x.preventDefault();const u=e.unit(+$('lu').value),l=+$('ll').value,d=+$('ld').value;e.write({t:e.t,unit:u.id,type:'limit',text:`Αλλαγή ορίου από ${fmt(u.limit)} σε ${fmt(l)}, ανοχή ${d} λεπτά`,by:'υπεύθυνος'});u.limit=l;u.delay=d;$('smsg').textContent='Τα όρια αποθηκεύτηκαν και η αλλαγή γράφτηκε στο αρχείο.';draw(true)};
+$('add').onsubmit=x=>{x.preventDefault();const n=$('an').value.trim();if(!n)return;const u=e.add(n,$('ak').value);e.write({t:e.t,unit:u.id,type:'add',text:'Προσθήκη ψυγείου',by:'υπεύθυνος'});sel=u.id;$('an').value='';$('smsg').textContent=`Προστέθηκε: ${n}.`;settings();draw(true)};
+$('reset').onclick=()=>{e=demo(today);sel=e.units[0].id;day=Math.floor(e.t/1440)*1440;sig='';tam=null;$('vres').textContent='';$('daysel').innerHTML='';settings();draw(true);scrollTo(0,0)};
+function csvText(){const q=s=>'"'+String(s??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';return'\ufeff'+[['Αρ.','Ημερομηνία','Ώρα','Ψυγείο','Εγγραφή','Τιμή °C','Από','Εκ των υστέρων','SHA-256'].map(q).join(';'),...e.log.filter(x=>x.t>=day&&x.t<day+1440).map(x=>[x.n,dm(x.t),hm(x.t),q(e.unit(x.unit)?.name),q(x.text),x.val==null?'':String(x.val).replace('.',','),q(x.by),x.late?'ναι':'όχι',x.hash].join(';'))].join('\r\n')}
+const inFrame=(()=>{try{return self!==top}catch{return true}})();
+if(inFrame)$('print').hidden=true;
+$('print').onclick=()=>window.print();
+$('csv').onclick=()=>{const filename='cooltefteri-'+dm(day).split('/').reverse().join('-')+'.csv',data=csvText();try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();$('dlmsg').textContent='Το αρχείο ετοιμάστηκε.'}catch{$('dlmsg').textContent='Η λήψη δεν ολοκληρώθηκε.'}};
+const save=()=>{if(tam)return;try{localStorage.setItem(KEY,JSON.stringify(e))}catch{}};setInterval(save,3000);addEventListener('pagehide',save);
+const ro=new ResizeObserver(()=>chart());ro.observe($('chart'));
+settings();draw(true);
+setInterval(()=>{const n=performance.now();acc+=Math.min(n-last,1000)/1000*speed;last=n;let k=0;while(acc>=1){e.step();acc--;k++;if(e.t%5===0){report();logT()}}if(k)draw()},200);
+window.CT={get e(){return e},draw,setSpeed:v=>speed=v};
+}
+</script></body></html>
